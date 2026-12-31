@@ -8,7 +8,8 @@ export const FREE_FIX_PREVIEW_LIMIT = 2;
 
 export const LAVA_PRO_KEY_29_URL = 'https://app.lava.top/products/063416d3-6ac0-4e03-95a4-da4f549d7c0c?currency=EUR&language=en';
 export const LAVA_STARTER_29_URL = LAVA_PRO_KEY_29_URL;
-export const PRO_ANNUAL_99_URL = 'https://eaafixpack.com/?utm_source=npm&utm_medium=eaa-wcag-action&plan=pro-annual-99#pricing';
+export const PRO_SOLO_SITE_URL = 'https://eaafixpack.com/?source=npm&tool=eaa&utm_source=npm&utm_medium=eaa-wcag-action&plan=solo29#pricing';
+export const PRO_ANNUAL_99_URL = 'https://eaafixpack.com/?source=npm&tool=eaa&utm_source=npm&utm_medium=eaa-wcag-action&plan=pro-annual-99#pricing';
 export const LAVA_CORE_290_URL = 'https://app.lava.top/products/a9f11b46-976e-4b81-9e6d-beeff7492faf?currency=EUR&language=en';
 export const LAVA_AGENCY_590_URL = 'https://app.lava.top/products/3a2131be-9d62-4b68-8438-37de03adea63?currency=EUR&language=en';
 export const AGENCY_PORTAL_URL = 'https://eaafixpack.com/agency-whitelabel-eaa.html';

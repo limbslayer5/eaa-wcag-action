@@ -511,3 +511,38 @@ test('client copies keep the locator but omit signed link destinations and input
     if (fmt === 'html') assert.ok(report.includes('a#download'));
   }
 });
+
+test('community JSON format exposes structured upgrade ladder + statutoryExposure while white-label and licensed JSON remain clean', () => {
+  const broken = analyzeHtml(BROKEN_HTML, { target: 'https://shop.example/' });
+  const freeJson = JSON.parse(formatReport([broken], 'json'));
+  assert.equal(freeJson.licenseTier, 'community');
+  assert.match(freeJson.statutoryExposure, /€100,000/);
+  assert.equal(freeJson.upgrade.envVar, 'EAA_LICENSE_KEY');
+  assert.ok(freeJson.upgrade.proKeyEur29.includes('063416d3'));
+  assert.ok(freeJson.upgrade.proAnnualEur99.includes('plan=pro-annual-99'));
+  assert.ok(freeJson.upgrade.agencyCoreEur290.includes('a9f11b46'));
+  assert.ok(freeJson.upgrade.agencyWhiteLabelEur590.includes('3a2131be'));
+  assert.ok(freeJson.upgrade.b2bInvoiceUrl.includes('#request'));
+
+  const wlJson = JSON.parse(formatReport([broken], 'json', { whiteLabel: true }));
+  assert.equal('upgrade' in wlJson, false);
+  assert.equal('statutoryExposure' in wlJson, false);
+
+  const proJson = JSON.parse(formatReport([broken], 'json', { licensed: true }));
+  assert.equal(proJson.licenseTier, 'pro');
+  assert.equal('upgrade' in proJson, false);
+
+  // Paid licensed non-white-label users must NOT receive upsell nags in markdown, html, or pr-comment
+  for (const fmt of ['text', 'markdown', 'html', 'pr-comment']) {
+    const proOut = formatReport([broken], fmt, { licensed: true });
+    assert.doesNotMatch(proOut, /Unlock EFP1 Pro|app\.lava\.top|€29 Pro Key/, `Licensed ${fmt} leaked upsell CTA`);
+  }
+
+  // Empty [] and clean scans must not report Score 100/100 or statutoryExposure
+  const emptyJson = JSON.parse(formatReport([], 'json'));
+  assert.equal(emptyJson.summary.grade, 'N/A');
+  assert.equal(emptyJson.summary.riskLevel, 'none');
+  assert.equal('statutoryExposure' in emptyJson, false);
+  const cleanJson = JSON.parse(formatReport([analyzeHtml(CLEAN_HTML)], 'json'));
+  assert.equal('statutoryExposure' in cleanJson, false);
+});

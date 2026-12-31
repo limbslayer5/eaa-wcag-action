@@ -14,14 +14,17 @@ import {
   LAVA_PRO_KEY_29_URL,
   LAVA_STARTER_29_URL,
   PRO_ANNUAL_99_URL,
+  PRO_SOLO_SITE_URL,
   isLicensedOptions,
 } from './license.mjs';
 
-export { normalizeArtifactUri, LAVA_PRO_KEY_29_URL, LAVA_STARTER_29_URL, PRO_ANNUAL_99_URL, LAVA_CORE_290_URL, LAVA_AGENCY_590_URL };
+export { normalizeArtifactUri, LAVA_PRO_KEY_29_URL, LAVA_STARTER_29_URL, PRO_SOLO_SITE_URL, PRO_ANNUAL_99_URL, LAVA_CORE_290_URL, LAVA_AGENCY_590_URL };
 
 export const PRODUCT_URL = 'https://eaafixpack.com/';
 export const W3C_WCAG_URL = 'https://www.w3.org/TR/WCAG22/';
 const PRICING = `${PRODUCT_URL}#pricing`;
+const EASYSTAFF_REQUEST = `${PRODUCT_URL}#request`;
+const STATUTORY_EXPOSURE = 'EAA Directive (EU) 2019/882 up to €100,000 per storefront · GDPR Art. 83(5) up to €20M / 4% turnover · EU AI Act Art. 50 up to €15M / 3% turnover';
 const OFFER = 'Unlock EFP1 Pro CLI/MCP/n8n/VS Code or 48h Production Fix Packs:';
 const PLANS = '€29 Pro Key (100% credit) / €99/yr Annual / €290 Agency & Core / €590 White-Label CI';
 
@@ -76,6 +79,12 @@ export function summarizeResults(results) {
       else totals.pillars.wcag++;
     }
   }
+  if (totals.targets === 0) {
+    totals.score = 0;
+    totals.grade = 'N/A';
+    totals.riskLevel = 'none';
+    return totals;
+  }
   const penalty = totals.critical * 16 + totals.serious * 9 + totals.moderate * 4 + totals.minor * 2;
   totals.score = Math.max(0, 100 - penalty);
   totals.grade = totals.score >= 90 ? 'A' : totals.score >= 75 ? 'B' : totals.score >= 60 ? 'C' : totals.score >= 40 ? 'D' : 'F';
@@ -104,8 +113,11 @@ export function buildFixPackUrl(results) {
 export function formatText(results, { whiteLabel = false, suggestFixes = false, licensed = false, licenseKey = '' } = {}) {
   const isLicensed = isLicensedOptions({ licensed, licenseKey });
   const s = summarizeResults(results);
+  const scoreLabel = s.targets > 0
+    ? `Score ${s.score}/100 (Grade ${s.grade}, Risk: ${s.riskLevel.toUpperCase()})`
+    : 'No targets scanned';
   const lines = [
-    `EAA & WCAG 2.2 AA Check — ${s.targets} target(s), ${s.total} issue(s) | Score ${s.score}/100 (Grade ${s.grade}, Risk: ${s.riskLevel.toUpperCase()})`,
+    `EAA & WCAG 2.2 AA Check — ${s.targets} target(s), ${s.total} issue(s) | ${scoreLabel}`,
     `Breakdown: critical=${s.critical}, serious=${s.serious}, moderate=${s.moderate}, minor=${s.minor} | WCAG/EAA=${s.pillars.wcag}, Consent=${s.pillars.consent}, EU AI Act=${s.pillars.aiAct}`,
   ];
   for (const r of results) {
@@ -128,16 +140,20 @@ export function formatText(results, { whiteLabel = false, suggestFixes = false, 
   if (suggestFixes) appendSuggestions(lines, results, false, { licensed: isLicensed, whiteLabel });
   if (!whiteLabel && !isLicensed && s.total > 0) {
     const ctaUrl = buildFixPackUrl(results);
+    const riskLead = (s.critical + s.serious) > 0
+      ? `${s.critical} critical + ${s.serious} serious blocker(s) found`
+      : `${s.total} moderate/minor issue(s) found`;
     lines.push(
       '',
       '--- Pro Unlock (EFP1 Offline Key) & 48h Production Remediation ---',
-      `Risk Summary: ${s.critical} critical + ${s.serious} serious blocker(s) found (Score ${s.score}/100, Grade ${s.grade}).`,
-      'Regulatory scope: EAA Directive (EU) 2019/882, WCAG 2.2 AA, GDPR Art. 83 & EU AI Act Art. 50.',
-      'Set EAA_LICENSE_KEY (--license-key) to unlock 100-page sitemap batches, full rule fix previews & zero-leak agency White-Label HTML/PDF/SARIF:',
-      `  • €29 Pro Key (EFP1 offline license, 100% credited within 14d): ${LAVA_PRO_KEY_29_URL}`,
-      `  • €99/yr Pro Annual Pass (CLI + MCP + n8n + VS Code EFP1 key): ${PRO_ANNUAL_99_URL}`,
+      `Risk Summary: ${riskLead} (Score ${s.score}/100, Grade ${s.grade}).`,
+      `Statutory Exposure: ${STATUTORY_EXPOSURE}.`,
+      'Activate 1 offline key (EAA_LICENSE_KEY / --license-key) across CLI (100-page sitemap), MCP (25 URLs), n8n (50 URLs), VS Code & Chrome/Firefox:',
+      `  • €29 Pro Key (EFP1 offline license, 100% credited within 14d, zero auto-renew): ${LAVA_PRO_KEY_29_URL}`,
+      `  • €99/yr Pro Annual Pass (CLI + MCP + n8n + VS Code + Extensions EFP1 key): ${PRO_ANNUAL_99_URL}`,
       `  • €290 Agency / Core Pack + EFP1 Key · €590 Agency White-Label: ${ctaUrl}`,
       `  • Agency White-Label Portal & Margin Calculator: ${AGENCY_PORTAL_URL}`,
+      `  • B2B EU/UK/US SEPA/ACH VAT Invoice (EasyStaff): ${EASYSTAFF_REQUEST}`,
     );
   }
   if (!whiteLabel && !isLicensed && s.total === 0) {
@@ -164,11 +180,15 @@ export function formatMarkdown(results, { whiteLabel = false, suggestFixes = fal
   const lines = [
     '## EAA & WCAG 2.2 AA Check Summary',
     '',
+    ...(s.targets > 0 ? [`Score: **${s.score}/100 (Grade ${s.grade}, Risk: ${s.riskLevel.toUpperCase()})**`, ''] : []),
     `| Targets | Total Issues | Critical | Serious | Moderate | Minor |`,
     `|---:|---:|---:|---:|---:|---:|`,
     `| ${s.targets} | ${s.total} | ${s.critical} | ${s.serious} | ${s.moderate} | ${s.minor} |`,
     '',
   ];
+  if (!whiteLabel && !isLicensed && s.total > 0) {
+    lines.push(`> **Statutory Exposure:** ${STATUTORY_EXPOSURE}.`, '');
+  }
   for (const r of results) {
     lines.push(`### ${markdownText(targetLabel(r.target))}`);
     if (!r.findings.length) {
@@ -182,9 +202,9 @@ export function formatMarkdown(results, { whiteLabel = false, suggestFixes = fal
     lines.push('');
   }
   if (suggestFixes) appendSuggestions(lines, results, true, { licensed: isLicensed, whiteLabel });
-  if (!whiteLabel && s.total > 0) {
+  if (!whiteLabel && !isLicensed && s.total > 0) {
     const ctaUrl = buildFixPackUrl(results);
-    lines.push(`> **${OFFER}** [${PLANS}](${ctaUrl}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency/Core](${LAVA_CORE_290_URL}) · [€590 Agency White-Label](${LAVA_AGENCY_590_URL}). 100% retest guarantee. All communication by email.`);
+    lines.push(`> **${OFFER}** [${PLANS}](${ctaUrl}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency/Core](${LAVA_CORE_290_URL}) · [€590 Agency White-Label](${LAVA_AGENCY_590_URL}) · [B2B SEPA/ACH Invoice (EasyStaff)](${EASYSTAFF_REQUEST}). Set \`EAA_LICENSE_KEY\` to unlock 100-page batches & White-Label exports across CLI, MCP, n8n, VS Code & Chrome/Firefox. 100% retest guarantee. All communication by email.`);
   }
   const out = lines.join('\n');
   return whiteLabel ? redactPublisher(out) : out;
@@ -240,12 +260,14 @@ export function formatHtml(results, options = {}) {
     targets: 'Pages and files', page: 'Target', copy: 'Copy preview example', copied: 'Copied',
     manual: 'Text selected. Press Ctrl+C or ⌘C.',
     lang: 'en', title: 'WCAG 2.2 AA / EAA', subtitle: 'CI Static Diagnostic · Not a Legal VPAT / Annex V Pack',
-    totals: `Score: ${summary.score}/100 (Grade ${summary.grade}, Risk: ${summary.riskLevel.toUpperCase()}) · Targets checked: ${summary.targets} · Findings: ${summary.total}`,
+    totals: summary.targets > 0
+      ? `Score: ${summary.score}/100 (Grade ${summary.grade}, Risk: ${summary.riskLevel.toUpperCase()}) · Targets checked: ${summary.targets} · Findings: ${summary.total}`
+      : 'Targets checked: 0 · Findings: 0',
     empty: 'No targets were scanned.',
     clean: 'No issues detected by the static checks.',
     scope: 'Static CI diagnostic only — NOT a legal VPAT 2.5 / EAA Annex V compliance package or production theme patch. Verify keyboard navigation, visible focus, and computed colour contrast in a real browser before signing off.',
-    offer: !whiteLabel && summary.total > 0
-      ? `<aside><h2>${OFFER}</h2><p><a href="${htmlText(ctaUrl)}">${PLANS}</a> · <a href="${htmlText(LAVA_PRO_KEY_29_URL)}">Direct Lava.top €29 Pro Key (EFP1)</a> · <a href="${htmlText(PRO_ANNUAL_99_URL)}">€99/yr Pro Annual</a> · <a href="${htmlText(LAVA_CORE_290_URL)}">€290 Agency / Core</a> · <a href="${htmlText(LAVA_AGENCY_590_URL)}">€590 White-Label</a> · 100% retest guarantee. All communication by email.</p></aside>`
+    offer: !whiteLabel && !isLicensed && summary.total > 0
+      ? `<aside><h2>${OFFER}</h2><p><strong>Statutory exposure:</strong> ${htmlText(STATUTORY_EXPOSURE)}.</p><p><a href="${htmlText(ctaUrl)}">${PLANS}</a> · <a href="${htmlText(LAVA_PRO_KEY_29_URL)}">Direct Lava.top €29 Pro Key (EFP1)</a> · <a href="${htmlText(PRO_ANNUAL_99_URL)}">€99/yr Pro Annual</a> · <a href="${htmlText(LAVA_CORE_290_URL)}">€290 Agency / Core</a> · <a href="${htmlText(LAVA_AGENCY_590_URL)}">€590 White-Label</a> · <a href="${htmlText(EASYSTAFF_REQUEST)}">SEPA/ACH B2B Invoice (EasyStaff)</a> · Set <code>EAA_LICENSE_KEY</code> (1 key unlocks CLI, MCP, n8n, VS Code &amp; Chrome/Firefox). 100% retest guarantee. All communication by email.</p></aside>`
       : '',
   }, { ...options, licensed: isLicensed, whiteLabel });
   return whiteLabel ? redactPublisher(document) : document;
@@ -323,8 +345,8 @@ export function formatPrComment(results, { whiteLabel = false, failOn, baseDir, 
       lines.push('', 'Example for the first row. Adapt the content to the page.', '```html', example, '```');
     }
   }
-  if (suggestFixes && !whiteLabel) lines.push('', 'Static CI preview only — full 48-hour merge-ready patch packs & legal VPAT/Annex V include a retest.');
-  if (!whiteLabel) lines.push('', `[Unlock EFP1 Pro Key & Fix Packs (€29 Pro Key / €99/yr Annual / €290 Agency / €590 White-Label)](${PRICING}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL})`);
+  if (suggestFixes && !whiteLabel && !isLicensed) lines.push('', 'Static CI preview only — full 48-hour merge-ready patch packs & legal VPAT/Annex V include a retest.');
+  if (!whiteLabel && !isLicensed) lines.push('', `[Unlock EFP1 Pro Key & Fix Packs (€29 Pro Key / €99/yr Annual / €290 Agency / €590 White-Label)](${PRICING}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency/Core](${LAVA_CORE_290_URL}) · [€590 White-Label](${LAVA_AGENCY_590_URL}) · [B2B SEPA Invoice](${EASYSTAFF_REQUEST})`);
   const out = lines.join('\n');
   return whiteLabel ? redactPublisher(out) : out;
 }
@@ -425,14 +447,42 @@ export function formatReport(results, format = 'text', options = {}) {
 }
 
 function render(results, fmt, options) {
-  const { whiteLabel = false } = options;
+  const { whiteLabel = false, licensed = false } = options;
   if (fmt === 'json') {
+    const summary = summarizeResults(results);
+    const ctaUrl = buildFixPackUrl(results);
     return JSON.stringify({
       tool: 'eaa-wcag-action',
       version: PKG_VERSION,
-      summary: summarizeResults(results),
+      licenseTier: licensed ? 'pro' : 'community',
+      summary,
       results,
-      ...(whiteLabel ? {} : { moreInfo: PRODUCT_URL }),
+      ...(whiteLabel
+        ? {}
+        : {
+            moreInfo: PRODUCT_URL,
+            ...(licensed
+              ? {}
+              : {
+                  ...(summary.total > 0 ? { statutoryExposure: STATUTORY_EXPOSURE } : {}),
+                  upgrade: {
+                    envVar: 'EAA_LICENSE_KEY',
+                    proKeyEur29: LAVA_PRO_KEY_29_URL,
+                    proAnnualEur99: PRO_ANNUAL_99_URL,
+                    agencyCoreEur290: LAVA_CORE_290_URL,
+                    agencyWhiteLabelEur590: LAVA_AGENCY_590_URL,
+                    pricingUrl: ctaUrl,
+                    agencyPortalUrl: AGENCY_PORTAL_URL,
+                    b2bInvoiceUrl: EASYSTAFF_REQUEST,
+                    proUnlocks: [
+                      '100-page sitemap/URL batches (free cap: 5 pages)',
+                      'Full rule fix previews (--suggest-fixes unlocks all matched rules instead of 2)',
+                      'Zero-leak custom agency White-Label HTML/PDF/SARIF (--brand-name, --brand-logo, --client-name)',
+                      '1 offline EFP1 key unlocks CLI, MCP, n8n, VS Code & Chrome/Firefox extensions',
+                    ],
+                  },
+                }),
+          }),
     }, null, 2);
   }
   if (fmt === 'pr-comment') return formatPrComment(results, options);

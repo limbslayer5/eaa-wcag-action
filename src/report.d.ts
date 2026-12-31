@@ -11,9 +11,20 @@ export type ReportFormat = "text" | "json" | "markdown" | "md" | "summary" | "sa
 
 /** Aggregate summary across one or more scan results. */
 export interface SummaryTotals {
-  readonly pages: number;
+  readonly targets: number;
   readonly total: number;
-  readonly counts: SeverityCounts;
+  readonly critical: number;
+  readonly serious: number;
+  readonly moderate: number;
+  readonly minor: number;
+  readonly pillars: {
+    readonly wcag: number;
+    readonly consent: number;
+    readonly aiAct: number;
+  };
+  readonly score: number;
+  readonly grade: "A" | "B" | "C" | "D" | "F" | "N/A";
+  readonly riskLevel: "critical" | "high" | "medium" | "low" | "clean" | "none";
 }
 
 /** Shared formatting options for report generators. */
@@ -32,6 +43,14 @@ export interface FormatOptions {
 
 /** Primary product URL for optional 48h patch upgrade links (omitted in white-label mode). */
 export declare const PRODUCT_URL: string;
+
+/** Direct checkout & upgrade URLs for offline EFP1 Pro/Agency license keys and 48h Fix Packs. */
+export declare const LAVA_PRO_KEY_29_URL: string;
+export declare const LAVA_STARTER_29_URL: string;
+export declare const PRO_SOLO_SITE_URL: string;
+export declare const PRO_ANNUAL_99_URL: string;
+export declare const LAVA_CORE_290_URL: string;
+export declare const LAVA_AGENCY_590_URL: string;
 
 /** W3C WCAG 2.2 specification URL used in white-label reports. */
 export declare const W3C_WCAG_URL: string;
