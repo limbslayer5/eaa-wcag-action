@@ -4,12 +4,26 @@ import { mkdir, stat } from 'node:fs/promises';
 import { dirname, relative } from 'node:path';
 import { collectUrls, pageLimit, readLogo } from '../src/batch.mjs';
 import { renderBadge, renderJUnit } from '../src/ci.mjs';
-import { writeReport } from '../src/print.mjs';
+import { writeBinaryReport, writeReport } from '../src/print.mjs';
 import { fileURLToPath } from 'node:url';
 import { scanPath, scanUrl } from '../src/scanner.mjs';
 import { shouldFail } from '../src/rules.mjs';
 import { formatReport, redactPublisher, PKG_VERSION as TOOL_VERSION } from '../src/report.mjs';
-import { AGENCY_PORTAL_URL, FREE_MAX_PAGES, LAVA_AGENCY_590_URL, LAVA_CORE_290_URL, LAVA_PRO_KEY_29_URL, LICENSED_MAX_PAGES, PRO_ANNUAL_99_URL, describeLicense, verifyLicenseKey } from '../src/license.mjs';
+import { generateEaaPdfBuffer } from '../src/pdf.mjs';
+import {
+  AGENCY_290_INVOICE_URL,
+  AGENCY_PORTAL_URL,
+  ENTERPRISE_590_INVOICE_URL,
+  FREE_MAX_PAGES,
+  LAVA_AGENCY_590_URL,
+  LAVA_CORE_290_URL,
+  LAVA_PRO_KEY_29_URL,
+  LICENSED_MAX_PAGES,
+  PRO_ANNUAL_99_URL,
+  PRO_SOLO_SITE_URL,
+  describeLicense,
+  evaluateProGate,
+} from '../src/license.mjs';
 
 const HELP = `eaa-wcag-check — fast WCAG 2.2 AA & EU EAA HTML accessibility check
 
@@ -25,7 +39,10 @@ Options:
   --max-pages <n>       Batch page limit (1–${FREE_MAX_PAGES} free; up to ${LICENSED_MAX_PAGES} with --license-key)
   --license-key <key>   Signed EFP1 Pro/Agency license key (or env EAA_LICENSE_KEY)
   --verify-license [k]  Validate a signed EFP1 license key offline and print unlocked limits
-  --brand-name <name>   Agency name on HTML report (requires --license-key)
+  --seats <n>           Require at least <n> licensed CI team seats (1 Solo / 5 Team / 15 Agency / 50 Enterprise)
+  --require-pro-ci      Enforce signed EFP1 key for enterprise CI SARIF provenance & gating
+  --pdf-out <file>      Write a standalone A4 PDF 1.4 client report (requires --license-key)
+  --brand-name <name>   Agency name on HTML/PDF report (requires --license-key)
   --brand-logo <file>   Embed a local PNG or JPEG in HTML up to 512 KiB (requires --license-key)
   --client-name <name>  Show client name in HTML report (requires --license-key)
   --junit <file>        Write a JUnit test report
@@ -46,7 +63,7 @@ EFP1 Pro Keys & 48h Fix Packs (€29 Pro Key / €99/yr Annual / €290 Agency &
 const values = {
   '--urls': 'urlsFile', '--sitemap': 'sitemap', '--brand-name': 'brandName', '--brand-logo': 'brandLogo',
   '--client-name': 'clientName', '--junit': 'junit', '--badge-json': 'badgeJson', '--max-pages': 'maxPages',
-  '--license-key': 'licenseKey',
+  '--license-key': 'licenseKey', '--pdf-out': 'pdfOut', '--seats': 'seats',
 };
 
 export function parseCliArgs(argv) {
@@ -56,6 +73,9 @@ export function parseCliArgs(argv) {
     format: 'text',
     failOn: 'serious',
     out: '',
+    pdfOut: '',
+    seats: 1,
+    requireProCi: false,
     timeoutMs: 15000,
     allowPrivate: false,
     whiteLabel: false,
@@ -63,6 +83,7 @@ export function parseCliArgs(argv) {
     help: false,
   };
   let rawMaxPages;
+  let rawSeats;
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     const takeValue = () => {
@@ -83,10 +104,12 @@ export function parseCliArgs(argv) {
       }
     }
     else if (a === '--suggest-fixes') opts.suggestFixes = true;
+    else if (a === '--require-pro-ci') opts.requireProCi = true;
     else if (Object.hasOwn(values, a)) {
       const value = takeValue().trim();
       if (!value) throw new Error('Empty value for ' + a);
       if (a === '--max-pages') rawMaxPages = value;
+      else if (a === '--seats') rawSeats = value;
       else opts[values[a]] = value;
       if (a === '--brand-name') opts.whiteLabel = true;
     } else if (a === '--url') opts.urls.push(takeValue());
@@ -104,16 +127,34 @@ export function parseCliArgs(argv) {
       throw new Error(`Unknown option: ${a}`);
     }
   }
-  const lic = verifyLicenseKey(opts.licenseKey);
+  if (rawSeats !== undefined) {
+    if (!/^[1-9]\d{0,2}$/.test(rawSeats) || Number(rawSeats) > 500) {
+      throw new Error('--seats must be an integer between 1 and 500.');
+    }
+    opts.seats = Number(rawSeats);
+  }
+  const lic = describeLicense(opts.licenseKey);
   opts.licensed = lic.valid;
+  opts.licenseTier = lic.tier;
   if (rawMaxPages !== undefined) {
-    opts.maxPages = pageLimit(rawMaxPages, { licensed: opts.licensed });
+    opts.maxPages = pageLimit(rawMaxPages, { licensed: opts.licensed, tier: opts.licenseTier });
   }
   if ((opts.brandName || opts.brandLogo || opts.clientName) && !opts.licensed) {
     throw new Error(
       'Custom agency-branded client reports (--brand-name, --brand-logo, --client-name) require a signed EFP1 Pro/Agency license key (--license-key or EAA_LICENSE_KEY). '
-      + `Use --white-label for unbranded CI logs/SARIF, or unlock EFP1 keys (€29 Pro Key / €99/yr Annual / €290 Agency / €590 White-Label): ${AGENCY_PORTAL_URL} (${LAVA_PRO_KEY_29_URL}).`
+      + `Use --white-label for unbranded CI logs/SARIF, or unlock EFP1 keys (€29 Solo: ${PRO_SOLO_SITE_URL} | €99/yr Team: ${PRO_ANNUAL_99_URL} | €290 Agency Invoice: ${AGENCY_290_INVOICE_URL} | €590 Enterprise: ${ENTERPRISE_590_INVOICE_URL}): ${AGENCY_PORTAL_URL} (${LAVA_PRO_KEY_29_URL}).`
     );
+  }
+  if (!opts.verifyLicense && !opts.help && !opts.version && (opts.seats > 1 || opts.requireProCi || opts.pdfOut)) {
+    const gate = evaluateProGate({
+      feature: opts.pdfOut ? 'white_label_pdf' : (opts.seats > 1 ? 'team_seats' : 'ci_sarif_enterprise'),
+      licenseKey: opts.licenseKey,
+      licensed: opts.licensed,
+      requestedSeats: opts.seats,
+    });
+    if (!gate.allowed) {
+      throw new Error(gate.message);
+    }
   }
   return opts;
 }
@@ -136,10 +177,22 @@ if (isMainModule()) {
     }
     if (opts.verifyLicense) {
       const info = describeLicense(opts.licenseKey);
+      const gate = evaluateProGate({
+        feature: opts.seats > 1 ? 'team_seats' : 'pro_ci',
+        licenseKey: opts.licenseKey,
+        requestedSeats: opts.seats,
+      });
       console.log(JSON.stringify({
         ...info,
+        gateCheck: gate,
         ...(info.valid ? {} : {
           unlockPortal: AGENCY_PORTAL_URL,
+          checkoutUrls: {
+            proKey29: PRO_SOLO_SITE_URL,
+            teamAnnual99: PRO_ANNUAL_99_URL,
+            agency290Invoice: AGENCY_290_INVOICE_URL,
+            enterprise590: ENTERPRISE_590_INVOICE_URL,
+          },
           directCheckoutLavaTop: {
             proKeyEur29: LAVA_PRO_KEY_29_URL,
             proAnnualEur99: PRO_ANNUAL_99_URL,
@@ -148,7 +201,7 @@ if (isMainModule()) {
           },
         }),
       }, null, 2));
-      process.exit(info.valid ? 0 : 2);
+      process.exit(info.valid && gate.allowed ? 0 : 2);
     }
     if (opts.help || (!opts.urls.length && !opts.files.length && !opts.urlsFile && !opts.sitemap)) {
       console.log(HELP);
@@ -177,10 +230,14 @@ if (isMainModule()) {
     if (opts.out) files.push([opts.out, output]);
     if (opts.junit) files.push([opts.junit, renderJUnit(results, errors)]);
     if (opts.badgeJson) files.push([opts.badgeJson, renderBadge(results, errors)]);
+    const binaryFiles = [];
+    if (opts.pdfOut) {
+      binaryFiles.push([opts.pdfOut, generateEaaPdfBuffer(results, opts)]);
+    }
     const reserved = [...input.inputs, opts.sitemap, opts.urlsFile, opts.brandLogo, ...opts.files,
       ...results.map(r => r.target), process.env.GITHUB_STEP_SUMMARY, process.env.GITHUB_OUTPUT]
       .filter(path => path && !/^https?:/i.test(path));
-    for (const [file] of files) {
+    for (const [file] of [...files, ...binaryFiles]) {
       if (reserved.some(path => !relative(path, file))) throw new Error('Use distinct paths for inputs and report files.');
       reserved.push(file);
       await mkdir(dirname(file), { recursive: true });
@@ -191,6 +248,9 @@ if (isMainModule()) {
     }
     for (const [file, content] of files) {
       await writeReport(file, opts.whiteLabel ? redactPublisher(content) : content, opts.format, results);
+    }
+    for (const [file, buf] of binaryFiles) {
+      await writeBinaryReport(file, buf, results);
     }
     console.log(output);
     if (errors.length) process.exitCode = 2;

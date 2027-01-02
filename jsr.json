@@ -1,11 +1,13 @@
 {
   "name": "@eaafixpack/eaa-wcag-action",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "license": "MIT",
   "exports": {
     ".": "./src/scanner.mjs",
     "./rules": "./src/rules.mjs",
-    "./report": "./src/report.mjs"
+    "./report": "./src/report.mjs",
+    "./license": "./src/license.mjs",
+    "./pdf": "./src/pdf.mjs"
   },
   "publish": {
     "include": [

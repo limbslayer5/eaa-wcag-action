@@ -74,11 +74,57 @@ const examples = {
   ],
 };
 
-import { FREE_FIX_PREVIEW_LIMIT, LAVA_PRO_KEY_29_URL, PRO_ANNUAL_99_URL } from './license.mjs';
+import { FREE_FIX_PREVIEW_LIMIT, LAVA_PRO_KEY_29_URL, PRO_ANNUAL_99_URL, AGENCY_290_INVOICE_URL, PRO_SOLO_SITE_URL } from './license.mjs';
 
 export const intro = 'Before → After. Illustrative pattern examples only (not production theme patches). Replace sample URLs, text and identifiers with your own, then retest. No files were modified.';
 export const before = 'Before';
 export const after = 'After';
+
+const SEV_RANK = { critical: 0, serious: 1, moderate: 2, minor: 3 };
+
+export function countReadyAutoFixPatches(results) {
+  let readyAutoFixPatches = 0;
+  const matchedRules = new Set();
+  for (const r of Array.isArray(results) ? results : []) {
+    for (const f of r?.findings || []) {
+      if (Object.hasOwn(examples, f.ruleId)) {
+        readyAutoFixPatches++;
+        matchedRules.add(f.ruleId);
+      }
+    }
+  }
+  return {
+    readyAutoFixPatches,
+    uniqueFixableRules: matchedRules.size,
+  };
+}
+
+export function getTeaserPatchPreview(results) {
+  let best = null;
+  let bestRank = 99;
+  let readyAutoFixPatches = 0;
+  for (const r of Array.isArray(results) ? results : []) {
+    for (const f of r?.findings || []) {
+      if (!Object.hasOwn(examples, f.ruleId)) continue;
+      readyAutoFixPatches++;
+      const rank = SEV_RANK[f.severity] ?? 9;
+      if (!best || rank < bestRank) {
+        best = f;
+        bestRank = rank;
+      }
+    }
+  }
+  if (!best) return null;
+  const [current, patched] = examples[best.ruleId];
+  return {
+    ruleId: best.ruleId,
+    severity: best.severity,
+    standard: best.wcag || best.eaa || 'WCAG 2.2 AA / EAA',
+    current,
+    patched,
+    remainingLockedCount: Math.max(0, readyAutoFixPatches - 1),
+  };
+}
 
 export function suggestions(results, { maxExamples = Infinity } = {}) {
   const matched = new Map();
@@ -110,8 +156,8 @@ export function appendSuggestions(lines, results, markdown = false, { licensed =
     lines.push(
       '',
       markdown
-        ? `> Showing ${shown.size} of ${allMatched.size} matched rule previews (community CLI). Unlock all rules & 100-page batches with a signed \`EFP1\` key: [€29 Pro Key (100% credit)](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency / €590 White-Label](https://eaafixpack.com/#pricing).`
-        : `Showing ${shown.size} of ${allMatched.size} matched rule previews (community CLI). Unlock all rules with an EFP1 key: €29 Pro Key (${LAVA_PRO_KEY_29_URL}) | €99/yr Annual (${PRO_ANNUAL_99_URL}) | €290 Agency / €590 White-Label (https://eaafixpack.com/#pricing).`,
+        ? `> Showing ${shown.size} of ${allMatched.size} matched rule previews (community CLI). Unlock all rules & 100-page batches with a signed \`EFP1\` key: [€29 Pro Key (100% credit)](${LAVA_PRO_KEY_29_URL}) · [€29 Solo Pro Bridge](${PRO_SOLO_SITE_URL}) · [€99/yr Team Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency Invoice](${AGENCY_290_INVOICE_URL}) · [Compare Plans](https://eaafixpack.com/#pricing).`
+        : `Showing ${shown.size} of ${allMatched.size} matched rule previews (community CLI). Unlock all rules with an EFP1 key: €29 Pro Key (${LAVA_PRO_KEY_29_URL}) | €29 Solo (${PRO_SOLO_SITE_URL}) | €99/yr Team (${PRO_ANNUAL_99_URL}) | €290 Agency Invoice (${AGENCY_290_INVOICE_URL}).`,
     );
   }
 }

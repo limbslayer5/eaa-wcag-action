@@ -4,17 +4,106 @@ import { createPublicKey, verify } from 'node:crypto';
 export const DEFAULT_PUBLIC_KEY_SPKI_B64 = 'MCowBQYDK2VwAyEAau61L9+ZygCT9P0lSxwBu8rbtJbNuMfJkfLt+A0U7y0=';
 export const FREE_MAX_PAGES = 5;
 export const LICENSED_MAX_PAGES = 100;
+export const ENTERPRISE_MAX_PAGES = 500;
 export const FREE_FIX_PREVIEW_LIMIT = 2;
+export const TOOL_SLUG = 'eaa-wcag-action';
 
 export const LAVA_PRO_KEY_29_URL = 'https://app.lava.top/products/063416d3-6ac0-4e03-95a4-da4f549d7c0c?currency=EUR&language=en';
 export const LAVA_STARTER_29_URL = LAVA_PRO_KEY_29_URL;
-export const PRO_SOLO_SITE_URL = 'https://eaafixpack.com/?source=npm&tool=eaa&utm_source=npm&utm_medium=eaa-wcag-action&plan=solo29#pricing';
-export const PRO_ANNUAL_99_URL = 'https://eaafixpack.com/?source=npm&tool=eaa&utm_source=npm&utm_medium=eaa-wcag-action&plan=pro-annual-99#pricing';
+export const PRO_SOLO_SITE_URL = 'https://eaafixpack.com/?source=npm&tool=eaa-wcag-action&plan=pro_key_29';
+export const PRO_ANNUAL_99_URL = 'https://eaafixpack.com/?source=npm&tool=eaa-wcag-action&plan=pro-annual-99';
+export const AGENCY_290_INVOICE_URL = 'https://eaafixpack.com/?source=npm&tool=eaa-wcag-action&plan=agency_290&invoice=1#request';
+export const ENTERPRISE_590_INVOICE_URL = 'https://eaafixpack.com/?source=npm&tool=eaa-wcag-action&plan=agency&invoice=1#request';
 export const LAVA_CORE_290_URL = 'https://app.lava.top/products/a9f11b46-976e-4b81-9e6d-beeff7492faf?currency=EUR&language=en';
 export const LAVA_AGENCY_590_URL = 'https://app.lava.top/products/3a2131be-9d62-4b68-8438-37de03adea63?currency=EUR&language=en';
 export const AGENCY_PORTAL_URL = 'https://eaafixpack.com/agency-whitelabel-eaa.html';
 
-const VALID_TIERS = new Set(['solo', 'pro', 'team', 'agency']);
+const VALID_TIERS = new Set(['solo', 'pro', 'team', 'agency', 'enterprise']);
+
+export const TIER_ENTITLEMENTS = Object.freeze({
+  community: Object.freeze({
+    seats: 1,
+    maxPages: FREE_MAX_PAGES,
+    whiteLabelAgencyReports: false,
+    whiteLabelPdfExport: false,
+    fullRuleFixPreviews: false,
+    sarif21Export: true,
+    ciSarifEnterprise: false,
+    teamSeatsEnabled: false,
+    enterpriseAuditTrail: false,
+  }),
+  solo: Object.freeze({
+    seats: 1,
+    maxPages: LICENSED_MAX_PAGES,
+    whiteLabelAgencyReports: true,
+    whiteLabelPdfExport: true,
+    fullRuleFixPreviews: true,
+    sarif21Export: true,
+    ciSarifEnterprise: true,
+    teamSeatsEnabled: false,
+    enterpriseAuditTrail: false,
+  }),
+  pro: Object.freeze({
+    seats: 5,
+    maxPages: LICENSED_MAX_PAGES,
+    whiteLabelAgencyReports: true,
+    whiteLabelPdfExport: true,
+    fullRuleFixPreviews: true,
+    sarif21Export: true,
+    ciSarifEnterprise: true,
+    teamSeatsEnabled: true,
+    enterpriseAuditTrail: false,
+  }),
+  team: Object.freeze({
+    seats: 5,
+    maxPages: LICENSED_MAX_PAGES,
+    whiteLabelAgencyReports: true,
+    whiteLabelPdfExport: true,
+    fullRuleFixPreviews: true,
+    sarif21Export: true,
+    ciSarifEnterprise: true,
+    teamSeatsEnabled: true,
+    enterpriseAuditTrail: false,
+  }),
+  agency: Object.freeze({
+    seats: 15,
+    maxPages: LICENSED_MAX_PAGES,
+    whiteLabelAgencyReports: true,
+    whiteLabelPdfExport: true,
+    fullRuleFixPreviews: true,
+    sarif21Export: true,
+    ciSarifEnterprise: true,
+    teamSeatsEnabled: true,
+    enterpriseAuditTrail: false,
+  }),
+  enterprise: Object.freeze({
+    seats: 50,
+    maxPages: ENTERPRISE_MAX_PAGES,
+    whiteLabelAgencyReports: true,
+    whiteLabelPdfExport: true,
+    fullRuleFixPreviews: true,
+    sarif21Export: true,
+    ciSarifEnterprise: true,
+    teamSeatsEnabled: true,
+    enterpriseAuditTrail: true,
+  }),
+});
+
+export function buildProCheckoutLinks({ tool = TOOL_SLUG, issues = 0 } = {}) {
+  const slug = encodeURIComponent(String(tool || TOOL_SLUG).trim());
+  const issueCount = Number.isInteger(issues) && issues > 0 ? issues : 0;
+  const issueParam = issueCount > 0 ? `&issues=${issueCount}` : '';
+  return {
+    proKey29: `https://eaafixpack.com/?source=npm&tool=${slug}&plan=pro_key_29${issueParam}`,
+    teamAnnual99: `https://eaafixpack.com/?source=npm&tool=${slug}&plan=pro-annual-99${issueParam}`,
+    agency290Invoice: `https://eaafixpack.com/?source=npm&tool=${slug}&plan=agency_290&invoice=1${issueParam}#request`,
+    enterprise590: `https://eaafixpack.com/?source=npm&tool=${slug}&plan=agency&invoice=1${issueParam}#request`,
+    directLavaProKey29: LAVA_PRO_KEY_29_URL,
+    directLavaAgency290: LAVA_CORE_290_URL,
+    directLavaEnterprise590: LAVA_AGENCY_590_URL,
+    agencyPortal: AGENCY_PORTAL_URL,
+  };
+}
 
 function fromBase64Url(str) {
   const normalized = String(str || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -31,6 +120,31 @@ function normalizeLicenseToken(token) {
   const collapsed = stripped.replace(/^["'`<\u201c\u201d\u2018\u2019]+|["'`>\u201c\u201d\u2018\u2019]+$/g, '').replace(/\s+/g, '');
   const embedded = /EFP1\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{86}/.exec(collapsed);
   return embedded ? embedded[0] : collapsed;
+}
+
+function normalizeHost(raw) {
+  const str = String(raw || '').trim();
+  if (!str) return '';
+  if (/^https?:\/\//i.test(str)) {
+    try {
+      return new URL(str).hostname.toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+  return str.replace(/:\d+$/, '').toLowerCase();
+}
+
+export function matchesDomainPattern(host, pattern) {
+  const cleanHost = normalizeHost(host).replace(/\.$/, '');
+  const cleanPat = String(pattern || '').trim().toLowerCase().replace(/\.$/, '');
+  if (!cleanHost || !cleanPat) return false;
+  if (cleanPat === '*') return true;
+  if (cleanPat.startsWith('*.')) {
+    const suffix = cleanPat.slice(2);
+    return Boolean(suffix) && (cleanHost === suffix || cleanHost.endsWith('.' + suffix));
+  }
+  return cleanHost === cleanPat;
 }
 
 export function verifyLicenseKey(token, options = {}) {
@@ -62,12 +176,22 @@ export function verifyLicenseKey(token, options = {}) {
     const tier = String(payload.tier || '').toLowerCase();
     if (!VALID_TIERS.has(tier)) return { valid: false, reason: 'invalid_tier', payload: null };
 
-    const now = typeof options.now === 'number' ? options.now : Date.now();
+    const now = options.now !== undefined ? options.now : Date.now();
+    if (typeof now !== 'number' || !Number.isFinite(now)) {
+      return { valid: false, reason: 'invalid_clock', payload: { ...payload, tier } };
+    }
     if (typeof payload.nbf === 'number' && payload.nbf * 1000 > now) {
       return { valid: false, reason: 'not_yet_valid', payload: { ...payload, tier } };
     }
     if (typeof payload.exp === 'number' && payload.exp * 1000 < now) {
       return { valid: false, reason: 'expired', payload: { ...payload, tier } };
+    }
+
+    if (Array.isArray(payload.domains) && payload.domains.length > 0 && options.domain) {
+      const host = normalizeHost(options.domain);
+      if (!host || !payload.domains.some((pat) => matchesDomainPattern(host, pat))) {
+        return { valid: false, reason: 'domain_not_allowed', payload: { ...payload, tier } };
+      }
     }
 
     return { valid: true, reason: 'ok', payload: { ...payload, tier } };
@@ -79,7 +203,11 @@ export function verifyLicenseKey(token, options = {}) {
 export function isLicensedOptions(options = {}) {
   if (options.licensed === true) return true;
   if (options.licenseKey) {
-    return verifyLicenseKey(options.licenseKey, { publicKeySpkiB64: options.publicKeySpkiB64 }).valid;
+    return verifyLicenseKey(options.licenseKey, {
+      publicKeySpkiB64: options.publicKeySpkiB64,
+      domain: options.domain,
+      now: options.now,
+    }).valid;
   }
   return false;
 }
@@ -87,30 +215,162 @@ export function isLicensedOptions(options = {}) {
 export function describeLicense(token, options = {}) {
   const check = verifyLicenseKey(token, options);
   const valid = check.valid;
+  const tier = valid ? check.payload.tier : 'community';
+  const baseCaps = TIER_ENTITLEMENTS[tier] || TIER_ENTITLEMENTS.community;
+  const seats = valid && Number.isInteger(check.payload?.seats) && check.payload.seats > 0
+    ? check.payload.seats
+    : baseCaps.seats;
   const expiredAt = check.reason === 'expired' && typeof check.payload?.exp === 'number'
     ? new Date(check.payload.exp * 1000).toISOString()
     : null;
+  const domains = valid && Array.isArray(check.payload?.domains) ? check.payload.domains.map(String) : [];
+
   return {
     valid,
     reason: check.reason,
-    tier: valid ? check.payload.tier : 'community',
+    tier,
     holder: check.payload?.org ? String(check.payload.org) : null,
+    orderRef: check.payload?.order ? String(check.payload.order) : null,
+    seats,
+    maxDomains: valid && Number.isInteger(check.payload?.maxDomains) && check.payload.maxDomains > 0
+      ? check.payload.maxDomains
+      : null,
+    ...(domains.length ? { domains } : {}),
     expiresAt: valid && typeof check.payload.exp === 'number'
       ? new Date(check.payload.exp * 1000).toISOString()
       : (valid ? 'perpetual' : null),
     ...(expiredAt ? { expiredAt, renewalUrl: PRO_ANNUAL_99_URL } : {}),
-    capabilities: valid
-      ? {
-          maxPages: LICENSED_MAX_PAGES,
-          whiteLabelAgencyReports: true,
-          fullRuleFixPreviews: true,
-          sarif21Export: true,
-        }
-      : {
-          maxPages: FREE_MAX_PAGES,
-          whiteLabelAgencyReports: false,
-          fullRuleFixPreviews: false,
-          sarif21Export: true,
-        },
+    capabilities: {
+      ...baseCaps,
+      seats,
+      teamSeatsEnabled: valid ? (baseCaps.teamSeatsEnabled || seats > 1) : false,
+    },
+  };
+}
+
+function recommendTierForSeats(seatsRequested, feature) {
+  if (seatsRequested > 15 || feature === 'enterprise_audit') return 'enterprise';
+  if (seatsRequested > 5 || feature === 'agency_branding') return 'agency';
+  if (seatsRequested > 1 || feature === 'team_seats') return 'team';
+  return 'solo';
+}
+
+export function evaluateProGate(request = {}, options = {}) {
+  const feature = String(request.feature || 'pro_ci').trim();
+  const seatsRequested = request.requestedSeats !== undefined ? Number(request.requestedSeats) : 1;
+  if (!Number.isInteger(seatsRequested) || seatsRequested < 1 || seatsRequested > 500) {
+    throw new Error('requestedSeats must be an integer between 1 and 500.');
+  }
+
+  const issueCount = Number.isInteger(request.issues) && request.issues > 0 ? request.issues : 0;
+  const links = buildProCheckoutLinks({ tool: TOOL_SLUG, issues: issueCount });
+  const explicitLicensed = request.licensed === true && !request.licenseKey;
+  const info = explicitLicensed
+    ? {
+        valid: true,
+        reason: 'ok',
+        tier: request.tier && VALID_TIERS.has(String(request.tier).toLowerCase()) ? String(request.tier).toLowerCase() : 'pro',
+        holder: null,
+        seats: TIER_ENTITLEMENTS[request.tier && VALID_TIERS.has(String(request.tier).toLowerCase()) ? String(request.tier).toLowerCase() : 'pro'].seats,
+        capabilities: TIER_ENTITLEMENTS[request.tier && VALID_TIERS.has(String(request.tier).toLowerCase()) ? String(request.tier).toLowerCase() : 'pro'],
+      }
+    : describeLicense(request.licenseKey || '', {
+        publicKeySpkiB64: request.publicKeySpkiB64 || options.publicKeySpkiB64,
+        domain: request.targetDomain,
+        now: options.now,
+      });
+
+  const baseResult = {
+    feature,
+    tier: info.tier,
+    holder: info.holder,
+    seatsAllowed: info.seats,
+    seatsRequested,
+    ciSarifUnlocked: Boolean(info.valid && info.capabilities.ciSarifEnterprise),
+    whiteLabelPdfUnlocked: Boolean(info.valid && info.capabilities.whiteLabelPdfExport),
+    whiteLabelHtmlUnlocked: Boolean(info.valid && info.capabilities.whiteLabelAgencyReports),
+    teamSeatsUnlocked: Boolean(info.valid && info.capabilities.teamSeatsEnabled),
+    enterpriseAuditTrail: Boolean(info.valid && info.capabilities.enterpriseAuditTrail),
+  };
+
+  if (info.reason === 'domain_not_allowed') {
+    return {
+      ...baseResult,
+      allowed: false,
+      reason: 'domain_not_allowed',
+      recommendedTier: 'agency',
+      upgradeUrl: links.agency290Invoice,
+      invoiceUrl: links.agency290Invoice,
+      message: `EFP1 license key is not authorized for domain "${request.targetDomain}". Upgrade to an unrestricted Agency (€290) or Enterprise (€590) key: ${links.agency290Invoice}`,
+    };
+  }
+
+  const requiresLicense = ['white_label_pdf', 'agency_branding', 'ci_sarif_enterprise', 'team_seats', 'full_fixes', 'pro_ci', 'batch_pages'].includes(feature)
+    || seatsRequested > 1
+    || (Number(request.requestedPages || 0) > FREE_MAX_PAGES);
+
+  if (!info.valid && requiresLicense) {
+    const rec = recommendTierForSeats(seatsRequested, feature);
+    const upgradeUrl = rec === 'enterprise'
+      ? links.enterprise590
+      : rec === 'agency'
+        ? links.agency290Invoice
+        : rec === 'team'
+          ? links.teamAnnual99
+          : links.proKey29;
+    const reason = info.reason === 'expired'
+      ? 'expired_license'
+      : info.reason === 'missing'
+        ? 'missing_license'
+        : 'invalid_license';
+    return {
+      ...baseResult,
+      allowed: false,
+      reason,
+      recommendedTier: rec,
+      upgradeUrl,
+      invoiceUrl: links.agency290Invoice,
+      message: `Feature "${feature}" requires a valid signed EFP1 Pro key (${info.reason}). Unlock €29 Solo (${links.proKey29}) · €99/yr Team (${links.teamAnnual99}) · €290 Agency Invoice (${links.agency290Invoice}) · €590 Enterprise (${links.enterprise590}).`,
+    };
+  }
+
+  if (seatsRequested > info.seats) {
+    const rec = recommendTierForSeats(seatsRequested, feature);
+    const upgradeUrl = rec === 'enterprise'
+      ? links.enterprise590
+      : rec === 'agency'
+        ? links.agency290Invoice
+        : links.teamAnnual99;
+    return {
+      ...baseResult,
+      allowed: false,
+      reason: 'seat_limit_exceeded',
+      recommendedTier: rec,
+      upgradeUrl,
+      invoiceUrl: links.agency290Invoice,
+      message: `Requested ${seatsRequested} CI team seat(s), but your ${info.tier} EFP1 key allows ${info.seats} seat(s). Upgrade to €99/yr Team (5 seats: ${links.teamAnnual99}), €290 Agency (15 seats + invoice: ${links.agency290Invoice}), or €590 Enterprise (50 seats: ${links.enterprise590}).`,
+    };
+  }
+
+  if (Number(request.requestedPages || 0) > info.capabilities.maxPages) {
+    return {
+      ...baseResult,
+      allowed: false,
+      reason: 'batch_limit_exceeded',
+      recommendedTier: 'enterprise',
+      upgradeUrl: links.enterprise590,
+      invoiceUrl: links.agency290Invoice,
+      message: `Requested ${request.requestedPages} pages exceeds ${info.tier} limit (${info.capabilities.maxPages}). Upgrade to €590 Enterprise (up to ${ENTERPRISE_MAX_PAGES} pages): ${links.enterprise590}`,
+    };
+  }
+
+  return {
+    ...baseResult,
+    allowed: true,
+    reason: 'ok',
+    recommendedTier: null,
+    upgradeUrl: null,
+    invoiceUrl: null,
+    message: `EFP1 ${info.tier} license verified (${info.seats} seat(s) allowed).`,
   };
 }

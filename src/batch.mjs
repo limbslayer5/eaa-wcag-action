@@ -1,20 +1,22 @@
 import { open, realpath, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { publicUrl, readPublicUrl } from './network.mjs';
-import { AGENCY_PORTAL_URL, FREE_MAX_PAGES, LAVA_PRO_KEY_29_URL, LICENSED_MAX_PAGES, PRO_ANNUAL_99_URL } from './license.mjs';
+import { AGENCY_290_INVOICE_URL, AGENCY_PORTAL_URL, ENTERPRISE_MAX_PAGES, FREE_MAX_PAGES, LAVA_PRO_KEY_29_URL, LICENSED_MAX_PAGES, PRO_ANNUAL_99_URL, PRO_SOLO_SITE_URL } from './license.mjs';
 
-export function pageLimit(value, { licensed = false } = {}) {
-  const cap = licensed ? LICENSED_MAX_PAGES : FREE_MAX_PAGES;
+export function pageLimit(value, { licensed = false, tier = '' } = {}) {
+  const isEnterprise = licensed && String(tier || '').toLowerCase() === 'enterprise';
+  const cap = isEnterprise ? ENTERPRISE_MAX_PAGES : (licensed ? LICENSED_MAX_PAGES : FREE_MAX_PAGES);
   const effective = value === undefined ? cap : value;
-  if (!/^(?:[1-9]\d?|100)$/.test(String(effective))) {
+  const maxAllowedBySyntax = isEnterprise ? ENTERPRISE_MAX_PAGES : LICENSED_MAX_PAGES;
+  if (!/^[1-9]\d{0,2}$/.test(String(effective)) || Number(effective) > maxAllowedBySyntax) {
     throw new Error(`--max-pages must be an integer from 1 to ${cap}`);
   }
   const num = Number(effective);
   if (num > cap) {
     throw new Error(
       `Free community CLI is capped at ${FREE_MAX_PAGES} pages per scan (requested ${num}). `
-      + `Pass a signed --license-key (EFP1.*) for up to ${LICENSED_MAX_PAGES}-page agency crawls: `
-      + `€29 Pro Key (${LAVA_PRO_KEY_29_URL}) · €99/yr Pro Annual (${PRO_ANNUAL_99_URL}) · €290 Agency / €590 White-Label (${AGENCY_PORTAL_URL})`
+      + `Pass a signed --license-key (EFP1.*) for up to ${LICENSED_MAX_PAGES}-page agency crawls (500 Enterprise): `
+      + `€29 Pro Key (${PRO_SOLO_SITE_URL} | ${LAVA_PRO_KEY_29_URL}) · €99/yr Team (${PRO_ANNUAL_99_URL}) · €290 Agency Invoice (${AGENCY_290_INVOICE_URL}) · Portal (${AGENCY_PORTAL_URL})`
     );
   }
   return num;
@@ -136,9 +138,9 @@ export async function readLogo(file) {
 }
 
 export async function collectUrls({
-  urls = [], urlsFile, sitemap, maxPages, allowPrivate = false, timeoutMs, licensed = false,
+  urls = [], urlsFile, sitemap, maxPages, allowPrivate = false, timeoutMs, licensed = false, licenseTier = '',
 }, read = readPublicUrl) {
-  const limit = pageLimit(maxPages, { licensed });
+  const limit = pageLimit(maxPages, { licensed, tier: licenseTier });
   const pages = new Set();
   const maps = new Set();
   const inputs = [];

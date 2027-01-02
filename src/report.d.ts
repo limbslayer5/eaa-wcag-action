@@ -38,6 +38,9 @@ export interface FormatOptions {
   readonly clientName?: string;
   readonly licenseKey?: string;
   readonly licensed?: boolean;
+  readonly seats?: number;
+  readonly requireProCi?: boolean;
+  readonly publicKeySpkiB64?: string;
   readonly errors?: readonly { readonly target: string; readonly message: string }[];
 }
 
@@ -49,6 +52,8 @@ export declare const LAVA_PRO_KEY_29_URL: string;
 export declare const LAVA_STARTER_29_URL: string;
 export declare const PRO_SOLO_SITE_URL: string;
 export declare const PRO_ANNUAL_99_URL: string;
+export declare const AGENCY_290_INVOICE_URL: string;
+export declare const ENTERPRISE_590_INVOICE_URL: string;
 export declare const LAVA_CORE_290_URL: string;
 export declare const LAVA_AGENCY_590_URL: string;
 
@@ -72,6 +77,12 @@ export declare function summarizeResults(results: readonly ScanResult[]): Summar
 
 /** Build a deep link to the 48h Fix Pack pricing section when findings are present. */
 export declare function buildFixPackUrl(results: readonly ScanResult[]): string;
+
+/** Build a structured Pro-Upsell Summary with ready auto-fix patch count and teaser preview. */
+export declare function buildProUpsellSummary(
+  results: readonly ScanResult[],
+  options?: { readonly tool?: string },
+): Record<string, unknown>;
 
 /** Format scan results as plain text. */
 export declare function formatText(results: readonly ScanResult[], options?: FormatOptions): string;

@@ -277,3 +277,32 @@ export async function writeReport(file, output, _format, results) {
     throw error;
   }
 }
+
+export async function writeBinaryReport(file, buffer, results) {
+  const dir = dirname(file);
+  await mkdir(dir, { recursive: true });
+  if (results.some(({ target }) => !/^https?:/i.test(target) && relative(target, file) === '')) {
+    throw new Error('Report output must be separate from scanned files.');
+  }
+  const temporary = join(dir, '.report-' + randomUUID() + '.tmp');
+  const handle = await open(temporary, 'wx', 0o600);
+  try {
+    try {
+      await handle.writeFile(buffer);
+    } finally {
+      await handle.close();
+    }
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(temporary, file);
+        break;
+      } catch (error) {
+        if (attempt >= 3 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+        await delay(10 * 2 ** attempt);
+      }
+    }
+  } catch (error) {
+    await rm(temporary, { force: true });
+    throw error;
+  }
+}

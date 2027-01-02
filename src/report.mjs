@@ -1,5 +1,5 @@
 // @ts-self-types="./report.d.ts"
-import { appendSuggestions } from './fixes.mjs';
+import { appendSuggestions, countReadyAutoFixPatches, getTeaserPatchPreview } from './fixes.mjs';
 import { readFileSync } from 'node:fs';
 import { parseAttributes } from './html-parser.mjs';
 import { RULE_CATALOG, shouldFail } from './rules.mjs';
@@ -8,17 +8,33 @@ import {
 } from './print.mjs';
 
 import {
+  AGENCY_290_INVOICE_URL,
   AGENCY_PORTAL_URL,
+  ENTERPRISE_590_INVOICE_URL,
   LAVA_AGENCY_590_URL,
   LAVA_CORE_290_URL,
   LAVA_PRO_KEY_29_URL,
   LAVA_STARTER_29_URL,
   PRO_ANNUAL_99_URL,
   PRO_SOLO_SITE_URL,
+  TOOL_SLUG,
+  buildProCheckoutLinks,
+  describeLicense,
+  evaluateProGate,
   isLicensedOptions,
 } from './license.mjs';
 
-export { normalizeArtifactUri, LAVA_PRO_KEY_29_URL, LAVA_STARTER_29_URL, PRO_SOLO_SITE_URL, PRO_ANNUAL_99_URL, LAVA_CORE_290_URL, LAVA_AGENCY_590_URL };
+export {
+  normalizeArtifactUri,
+  LAVA_PRO_KEY_29_URL,
+  LAVA_STARTER_29_URL,
+  PRO_SOLO_SITE_URL,
+  PRO_ANNUAL_99_URL,
+  AGENCY_290_INVOICE_URL,
+  ENTERPRISE_590_INVOICE_URL,
+  LAVA_CORE_290_URL,
+  LAVA_AGENCY_590_URL,
+};
 
 export const PRODUCT_URL = 'https://eaafixpack.com/';
 export const W3C_WCAG_URL = 'https://www.w3.org/TR/WCAG22/';
@@ -110,6 +126,34 @@ export function buildFixPackUrl(results) {
   return PRICING;
 }
 
+export function buildProUpsellSummary(results, { tool = TOOL_SLUG } = {}) {
+  const summary = summarizeResults(results);
+  const { readyAutoFixPatches, uniqueFixableRules } = countReadyAutoFixPatches(results);
+  const teaserPatchPreview = getTeaserPatchPreview(results);
+  const previewedPatches = teaserPatchPreview ? 1 : 0;
+  const lockedAutoFixPatches = Math.max(0, readyAutoFixPatches - previewedPatches);
+  const checkoutUrls = buildProCheckoutLinks({ tool, issues: summary.total });
+  return {
+    tool,
+    criticalViolations: summary.critical,
+    seriousViolations: summary.serious,
+    totalViolations: summary.total,
+    readyAutoFixPatches,
+    uniqueFixableRules,
+    previewedPatches,
+    lockedAutoFixPatches,
+    teaserPatchPreview,
+    checkoutUrls,
+    plans: [
+      { id: 'pro_key_29', tier: 'solo', priceEur: 29, seats: 1, billing: 'one_time', label: '€29 Solo Pro Key', url: checkoutUrls.proKey29 },
+      { id: 'team_annual_99', tier: 'team', priceEur: 99, seats: 5, billing: 'annual', label: '€99/yr Team Pro', url: checkoutUrls.teamAnnual99 },
+      { id: 'agency_290', tier: 'agency', priceEur: 290, seats: 15, billing: 'one_time', label: '€290 Agency + Invoice', url: checkoutUrls.agency290Invoice },
+      { id: 'enterprise_590', tier: 'enterprise', priceEur: 590, seats: 50, billing: 'one_time', label: '€590 Enterprise White-Label CI', url: checkoutUrls.enterprise590 },
+    ],
+    unlockCommand: 'export EAA_LICENSE_KEY="EFP1.<payload>.<signature>"',
+  };
+}
+
 export function formatText(results, { whiteLabel = false, suggestFixes = false, licensed = false, licenseKey = '' } = {}) {
   const isLicensed = isLicensedOptions({ licensed, licenseKey });
   const s = summarizeResults(results);
@@ -140,6 +184,7 @@ export function formatText(results, { whiteLabel = false, suggestFixes = false, 
   if (suggestFixes) appendSuggestions(lines, results, false, { licensed: isLicensed, whiteLabel });
   if (!whiteLabel && !isLicensed && s.total > 0) {
     const ctaUrl = buildFixPackUrl(results);
+    const upsell = buildProUpsellSummary(results);
     const riskLead = (s.critical + s.serious) > 0
       ? `${s.critical} critical + ${s.serious} serious blocker(s) found`
       : `${s.total} moderate/minor issue(s) found`;
@@ -147,20 +192,32 @@ export function formatText(results, { whiteLabel = false, suggestFixes = false, 
       '',
       '--- Pro Unlock (EFP1 Offline Key) & 48h Production Remediation ---',
       `Risk Summary: ${riskLead} (Score ${s.score}/100, Grade ${s.grade}).`,
+      `Ready Auto-Fix Patches: ${upsell.readyAutoFixPatches} across ${upsell.uniqueFixableRules} rule(s) (${upsell.previewedPatches} teaser previewed below, ${upsell.lockedAutoFixPatches} more unlocked with EFP1 Pro Key).`,
       `Statutory Exposure: ${STATUTORY_EXPOSURE}.`,
-      'Activate 1 offline key (EAA_LICENSE_KEY / --license-key) across CLI (100-page sitemap), MCP (25 URLs), n8n (50 URLs), VS Code & Chrome/Firefox:',
-      `  • €29 Pro Key (EFP1 offline license, 100% credited within 14d, zero auto-renew): ${LAVA_PRO_KEY_29_URL}`,
-      `  • €99/yr Pro Annual Pass (CLI + MCP + n8n + VS Code + Extensions EFP1 key): ${PRO_ANNUAL_99_URL}`,
-      `  • €290 Agency / Core Pack + EFP1 Key · €590 Agency White-Label: ${ctaUrl}`,
+    );
+    if (upsell.teaserPatchPreview) {
+      lines.push(
+        `Teaser Patch Preview (${upsell.teaserPatchPreview.ruleId} [${upsell.teaserPatchPreview.severity}] — illustrative example):`,
+        `  Current: ${upsell.teaserPatchPreview.current}`,
+        `  Patched: ${upsell.teaserPatchPreview.patched}`,
+      );
+    }
+    lines.push(
+      'Activate 1 offline key (EAA_LICENSE_KEY / --license-key) across CLI (100-page sitemap + PDF/SARIF), MCP (25 URLs), n8n (50 URLs), VS Code & Chrome/Firefox:',
+      `  • €29 Solo Pro Key (1 seat · 100% credit · zero auto-renew): ${upsell.checkoutUrls.proKey29} (Direct card: ${LAVA_PRO_KEY_29_URL})`,
+      `  • €99/yr Pro Annual Pass (5 team seats · CLI + MCP + n8n + VS Code + Extensions EFP1 key): ${upsell.checkoutUrls.teamAnnual99}`,
+      `  • €290 Agency / Core Pack + EFP1 Key (15 seats + B2B Invoice): ${upsell.checkoutUrls.agency290Invoice} (${ctaUrl})`,
+      `  • €590 Enterprise White-Label CI + Audit Trail (50 seats): ${upsell.checkoutUrls.enterprise590}`,
       `  • Agency White-Label Portal & Margin Calculator: ${AGENCY_PORTAL_URL}`,
       `  • B2B EU/UK/US SEPA/ACH VAT Invoice (EasyStaff): ${EASYSTAFF_REQUEST}`,
     );
   }
   if (!whiteLabel && !isLicensed && s.total === 0) {
+    const cleanLinks = buildProCheckoutLinks({ issues: 0 });
     lines.push(
       '',
       '--- Pro Unlock (EFP1 Offline Key) ---',
-      `Need 100-page sitemap batches, full rule fixes or zero-leak White-Label HTML/PDF/SARIF? €29 Pro Key (100% credit: ${LAVA_PRO_KEY_29_URL}) · €99/yr Annual (${PRO_ANNUAL_99_URL}) · €290 Agency (${LAVA_CORE_290_URL}) · Portal: ${AGENCY_PORTAL_URL}`,
+      `Need 100-page sitemap batches, team CI seats, PDF/SARIF exports or zero-leak White-Label reports? €29 Solo Pro Key (${cleanLinks.proKey29} | ${LAVA_PRO_KEY_29_URL}) · €99/yr Team (${cleanLinks.teamAnnual99}) · €290 Agency Invoice (${cleanLinks.agency290Invoice}) · Portal: ${AGENCY_PORTAL_URL}`,
     );
   }
   const out = lines.join('\n');
@@ -204,7 +261,22 @@ export function formatMarkdown(results, { whiteLabel = false, suggestFixes = fal
   if (suggestFixes) appendSuggestions(lines, results, true, { licensed: isLicensed, whiteLabel });
   if (!whiteLabel && !isLicensed && s.total > 0) {
     const ctaUrl = buildFixPackUrl(results);
-    lines.push(`> **${OFFER}** [${PLANS}](${ctaUrl}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency/Core](${LAVA_CORE_290_URL}) · [€590 Agency White-Label](${LAVA_AGENCY_590_URL}) · [B2B SEPA/ACH Invoice (EasyStaff)](${EASYSTAFF_REQUEST}). Set \`EAA_LICENSE_KEY\` to unlock 100-page batches & White-Label exports across CLI, MCP, n8n, VS Code & Chrome/Firefox. 100% retest guarantee. All communication by email.`);
+    const upsell = buildProUpsellSummary(results);
+    lines.push(
+      `> **Pro Auto-Fix Summary:** ${upsell.criticalViolations} critical + ${upsell.seriousViolations} serious blocker(s) · **${upsell.readyAutoFixPatches} ready auto-fix patch(es)** across ${upsell.uniqueFixableRules} rule(s) unlocked with an \`EFP1\` Pro key (${upsell.lockedAutoFixPatches} locked in free mode).`,
+    );
+    if (!suggestFixes && upsell.teaserPatchPreview) {
+      lines.push(
+        '',
+        `Teaser Patch Preview (\`${upsell.teaserPatchPreview.ruleId}\` — illustrative example):`,
+        '```text',
+        `Current: ${upsell.teaserPatchPreview.current}`,
+        `Patched: ${upsell.teaserPatchPreview.patched}`,
+        '```',
+        '',
+      );
+    }
+    lines.push(`> **${OFFER}** [${PLANS}](${ctaUrl}) · [€29 Solo Pro Bridge](${upsell.checkoutUrls.proKey29}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Team Annual](${upsell.checkoutUrls.teamAnnual99}) · [€290 Agency Invoice](${upsell.checkoutUrls.agency290Invoice}) · [€590 Enterprise White-Label](${upsell.checkoutUrls.enterprise590}) · [B2B SEPA/ACH Invoice (EasyStaff)](${EASYSTAFF_REQUEST}). Set \`EAA_LICENSE_KEY\` to unlock 100-page batches, team CI seats & White-Label PDF/HTML/SARIF exports across CLI, MCP, n8n, VS Code & Chrome/Firefox. 100% retest guarantee. All communication by email.`);
   }
   const out = lines.join('\n');
   return whiteLabel ? redactPublisher(out) : out;
@@ -242,14 +314,19 @@ export function formatHtml(results, options = {}) {
   const isLicensed = isLicensedOptions(options);
   const requestsAgencyBranding = Boolean(options.brandName || options.logo || options.brandLogo || options.clientName);
   if (requestsAgencyBranding && !isLicensed) {
+    const links = buildProCheckoutLinks();
     throw new Error(
       'Custom agency-branded client HTML/PDF reports (--brand-name, --brand-logo, --client-name) require a signed EFP1 Pro/Agency license key. '
-      + `Unlock €29 Pro Key (${LAVA_PRO_KEY_29_URL}), €99/yr Pro Annual (${PRO_ANNUAL_99_URL}), €290 Agency/Core (${LAVA_CORE_290_URL}), or €590 Agency White-Label (${LAVA_AGENCY_590_URL}) via ${AGENCY_PORTAL_URL}.`
+      + `Unlock €29 Solo (${links.proKey29} | ${LAVA_PRO_KEY_29_URL}), €99/yr Team (${links.teamAnnual99}), €290 Agency Invoice (${links.agency290Invoice}), or €590 Enterprise White-Label (${links.enterprise590}) via ${AGENCY_PORTAL_URL}.`
     );
   }
   const whiteLabel = Boolean(options.whiteLabel || (isLicensed && options.brandName));
   const summary = summarizeResults(results);
   const ctaUrl = PRICING;
+  const upsell = (!whiteLabel && !isLicensed && summary.total > 0) ? buildProUpsellSummary(results) : null;
+  const teaserHtml = upsell?.teaserPatchPreview
+    ? `<p><strong>Ready auto-fix patches:</strong> ${htmlText(upsell.readyAutoFixPatches)} across ${htmlText(upsell.uniqueFixableRules)} rule(s) (${htmlText(upsell.lockedAutoFixPatches)} additional patch(es) unlocked with an <code>EFP1</code> Pro key).</p><pre>Teaser Patch Preview (${htmlText(upsell.teaserPatchPreview.ruleId)})\nCurrent: ${htmlText(upsell.teaserPatchPreview.current)}\nPatched: ${htmlText(upsell.teaserPatchPreview.patched)}</pre>`
+    : '';
   const document = reportDocument(results, summary, LEVELS, findingCard, {
     client: 'Prepared for', print: 'Print / Save as PDF', start: 'Start Here',
     triage: 'Review critical issues first. Check shared templates before editing individual pages, then retest every affected page.',
@@ -266,8 +343,8 @@ export function formatHtml(results, options = {}) {
     empty: 'No targets were scanned.',
     clean: 'No issues detected by the static checks.',
     scope: 'Static CI diagnostic only — NOT a legal VPAT 2.5 / EAA Annex V compliance package or production theme patch. Verify keyboard navigation, visible focus, and computed colour contrast in a real browser before signing off.',
-    offer: !whiteLabel && !isLicensed && summary.total > 0
-      ? `<aside><h2>${OFFER}</h2><p><strong>Statutory exposure:</strong> ${htmlText(STATUTORY_EXPOSURE)}.</p><p><a href="${htmlText(ctaUrl)}">${PLANS}</a> · <a href="${htmlText(LAVA_PRO_KEY_29_URL)}">Direct Lava.top €29 Pro Key (EFP1)</a> · <a href="${htmlText(PRO_ANNUAL_99_URL)}">€99/yr Pro Annual</a> · <a href="${htmlText(LAVA_CORE_290_URL)}">€290 Agency / Core</a> · <a href="${htmlText(LAVA_AGENCY_590_URL)}">€590 White-Label</a> · <a href="${htmlText(EASYSTAFF_REQUEST)}">SEPA/ACH B2B Invoice (EasyStaff)</a> · Set <code>EAA_LICENSE_KEY</code> (1 key unlocks CLI, MCP, n8n, VS Code &amp; Chrome/Firefox). 100% retest guarantee. All communication by email.</p></aside>`
+    offer: upsell
+      ? `<aside><h2>${OFFER}</h2><p><strong>Statutory exposure:</strong> ${htmlText(STATUTORY_EXPOSURE)}.</p>${teaserHtml}<p><a href="${htmlText(ctaUrl)}">${PLANS}</a> · <a href="${htmlText(upsell.checkoutUrls.proKey29)}">€29 Solo Pro Bridge</a> · <a href="${htmlText(LAVA_PRO_KEY_29_URL)}">Direct Lava.top €29 Pro Key (EFP1)</a> · <a href="${htmlText(upsell.checkoutUrls.teamAnnual99)}">€99/yr Team Annual</a> · <a href="${htmlText(upsell.checkoutUrls.agency290Invoice)}">€290 Agency / Core + Invoice</a> · <a href="${htmlText(upsell.checkoutUrls.enterprise590)}">€590 Enterprise White-Label</a> · <a href="${htmlText(EASYSTAFF_REQUEST)}">SEPA/ACH B2B Invoice (EasyStaff)</a> · Set <code>EAA_LICENSE_KEY</code> (1 key unlocks CLI, MCP, n8n, VS Code &amp; Chrome/Firefox). 100% retest guarantee. All communication by email.</p></aside>`
       : '',
   }, { ...options, licensed: isLicensed, whiteLabel });
   return whiteLabel ? redactPublisher(document) : document;
@@ -346,7 +423,15 @@ export function formatPrComment(results, { whiteLabel = false, failOn, baseDir, 
     }
   }
   if (suggestFixes && !whiteLabel && !isLicensed) lines.push('', 'Static CI preview only — full 48-hour merge-ready patch packs & legal VPAT/Annex V include a retest.');
-  if (!whiteLabel && !isLicensed) lines.push('', `[Unlock EFP1 Pro Key & Fix Packs (€29 Pro Key / €99/yr Annual / €290 Agency / €590 White-Label)](${PRICING}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency/Core](${LAVA_CORE_290_URL}) · [€590 White-Label](${LAVA_AGENCY_590_URL}) · [B2B SEPA Invoice](${EASYSTAFF_REQUEST})`);
+  if (!whiteLabel && !isLicensed) {
+    const upsell = buildProUpsellSummary(results);
+    lines.push(
+      '',
+      `**Pro Auto-Fix Ready:** ${upsell.criticalViolations} critical + ${upsell.seriousViolations} serious blocker(s) · **${upsell.readyAutoFixPatches} ready auto-fix patch(es)** unlocked with an \`EFP1\` Pro key — [€29 Solo](${upsell.checkoutUrls.proKey29}) · [€99/yr Team](${upsell.checkoutUrls.teamAnnual99}) · [€290 Agency Invoice](${upsell.checkoutUrls.agency290Invoice}) · [€590 Enterprise](${upsell.checkoutUrls.enterprise590})`,
+      '',
+      `[Unlock EFP1 Pro Key & Fix Packs (€29 Pro Key / €99/yr Annual / €290 Agency / €590 White-Label)](${PRICING}) · [Direct Lava.top €29 Pro Key](${LAVA_PRO_KEY_29_URL}) · [€99/yr Pro Annual](${PRO_ANNUAL_99_URL}) · [€290 Agency/Core](${LAVA_CORE_290_URL}) · [€590 White-Label](${LAVA_AGENCY_590_URL}) · [B2B SEPA Invoice](${EASYSTAFF_REQUEST})`,
+    );
+  }
   const out = lines.join('\n');
   return whiteLabel ? redactPublisher(out) : out;
 }
@@ -372,8 +457,23 @@ function ruleDescriptor(id) {
   };
 }
 
-export function formatSarif(results, { whiteLabel = false, baseDir } = {}) {
+export function formatSarif(results, options = {}) {
+  const { whiteLabel = false, baseDir, licensed = false, licenseKey = '', requireProCi = false, seats = 1, publicKeySpkiB64 } = options;
   if (!Array.isArray(results)) throw new TypeError('Expected an array of scan results.');
+  const requestedSeats = Number(seats) || 1;
+  let gate = null;
+  if (requireProCi || requestedSeats > 1 || licensed || licenseKey) {
+    gate = evaluateProGate({
+      feature: requestedSeats > 1 ? 'team_seats' : 'ci_sarif_enterprise',
+      licenseKey,
+      licensed: licensed === true,
+      requestedSeats,
+      publicKeySpkiB64,
+    });
+    if ((requireProCi || requestedSeats > 1) && !gate.allowed) {
+      throw new Error(gate.message);
+    }
+  }
   const indices = new Map();
   const rules = [];
   const sarifResults = [];
@@ -401,22 +501,31 @@ export function formatSarif(results, { whiteLabel = false, baseDir } = {}) {
     }
   }
 
+  const runObj = {
+    tool: {
+      driver: {
+        name: 'eaa-wcag-action',
+        version: PKG_VERSION,
+        informationUri: whiteLabel ? W3C_WCAG_URL : PRODUCT_URL,
+        rules,
+      },
+    },
+    results: sarifResults,
+  };
+  if (gate && gate.allowed && gate.tier !== 'community') {
+    const { readyAutoFixPatches } = countReadyAutoFixPatches(results);
+    runObj.properties = {
+      licenseTier: gate.tier,
+      seatsAllowed: gate.seatsAllowed,
+      enterpriseAuditTrail: gate.enterpriseAuditTrail,
+      readyAutoFixPatches,
+    };
+  }
+
   const out = JSON.stringify({
     $schema: 'https://json.schemastore.org/sarif-2.1.0.json',
     version: '2.1.0',
-    runs: [
-      {
-        tool: {
-          driver: {
-            name: 'eaa-wcag-action',
-            version: PKG_VERSION,
-            informationUri: whiteLabel ? W3C_WCAG_URL : PRODUCT_URL,
-            rules,
-          },
-        },
-        results: sarifResults,
-      },
-    ],
+    runs: [runObj],
   }, null, 2);
   return whiteLabel ? redactPublisher(out) : out;
 }
@@ -447,14 +556,34 @@ export function formatReport(results, format = 'text', options = {}) {
 }
 
 function render(results, fmt, options) {
-  const { whiteLabel = false, licensed = false } = options;
+  const { whiteLabel = false, licensed = false, licenseKey = '', seats = 1, publicKeySpkiB64 } = options;
   if (fmt === 'json') {
     const summary = summarizeResults(results);
     const ctaUrl = buildFixPackUrl(results);
+    const licInfo = licenseKey ? describeLicense(licenseKey, { publicKeySpkiB64 }) : null;
+    const effectiveTier = licInfo?.valid ? licInfo.tier : (licensed ? 'pro' : 'community');
+    const proGate = evaluateProGate({
+      feature: 'ci_sarif_enterprise',
+      licenseKey,
+      licensed: licensed === true,
+      requestedSeats: Number(seats) || 1,
+      issues: summary.total,
+      publicKeySpkiB64,
+    });
+    const upsell = (!whiteLabel && !licensed) ? buildProUpsellSummary(results) : null;
     return JSON.stringify({
       tool: 'eaa-wcag-action',
       version: PKG_VERSION,
-      licenseTier: licensed ? 'pro' : 'community',
+      licenseTier: effectiveTier,
+      proGate: {
+        tier: proGate.tier,
+        licensed: Boolean(licensed || licInfo?.valid),
+        seatsAllowed: proGate.seatsAllowed,
+        seatsRequested: proGate.seatsRequested,
+        ciSarifUnlocked: proGate.ciSarifUnlocked,
+        whiteLabelPdfUnlocked: proGate.whiteLabelPdfUnlocked,
+        enterpriseAuditTrail: proGate.enterpriseAuditTrail,
+      },
       summary,
       results,
       ...(whiteLabel
@@ -465,19 +594,24 @@ function render(results, fmt, options) {
               ? {}
               : {
                   ...(summary.total > 0 ? { statutoryExposure: STATUTORY_EXPOSURE } : {}),
+                  proUpsellSummary: upsell,
                   upgrade: {
                     envVar: 'EAA_LICENSE_KEY',
                     proKeyEur29: LAVA_PRO_KEY_29_URL,
-                    proAnnualEur99: PRO_ANNUAL_99_URL,
+                    proKey29BridgeUrl: upsell.checkoutUrls.proKey29,
+                    proAnnualEur99: upsell.checkoutUrls.teamAnnual99,
                     agencyCoreEur290: LAVA_CORE_290_URL,
+                    agency290InvoiceUrl: upsell.checkoutUrls.agency290Invoice,
                     agencyWhiteLabelEur590: LAVA_AGENCY_590_URL,
+                    enterprise590Url: upsell.checkoutUrls.enterprise590,
                     pricingUrl: ctaUrl,
                     agencyPortalUrl: AGENCY_PORTAL_URL,
                     b2bInvoiceUrl: EASYSTAFF_REQUEST,
                     proUnlocks: [
-                      '100-page sitemap/URL batches (free cap: 5 pages)',
+                      '100-page sitemap/URL batches (500 pages Enterprise; free cap: 5 pages)',
                       'Full rule fix previews (--suggest-fixes unlocks all matched rules instead of 2)',
-                      'Zero-leak custom agency White-Label HTML/PDF/SARIF (--brand-name, --brand-logo, --client-name)',
+                      'Team CI seat licensing (1 Solo / 5 Team / 15 Agency / 50 Enterprise) & enterprise SARIF 2.1.0 provenance',
+                      'Zero-leak custom agency White-Label HTML & binary A4 PDF reports (--pdf-out, --brand-name, --brand-logo, --client-name)',
                       '1 offline EFP1 key unlocks CLI, MCP, n8n, VS Code & Chrome/Firefox extensions',
                     ],
                   },

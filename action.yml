@@ -41,7 +41,19 @@ inputs:
     required: false
     default: 'false'
   license-key:
-    description: 'Optional signed EFP1 Pro/Agency license key for expanded remediation previews.'
+    description: 'Optional signed EFP1 Pro/Team/Agency/Enterprise license key for expanded CI, seats & PDF/White-Label exports.'
+    required: false
+    default: ''
+  seats:
+    description: 'Minimum licensed CI team seats required for this workflow (1 Solo, 5 Team, 15 Agency, 50 Enterprise).'
+    required: false
+    default: '1'
+  require-pro-ci:
+    description: 'Set to "true" to enforce a valid EFP1 Pro key for enterprise CI SARIF provenance & gating.'
+    required: false
+    default: 'false'
+  pdf-file:
+    description: 'Optional path to save a Pro-gated standalone A4 PDF 1.4 client report (requires signed EFP1 key).'
     required: false
     default: ''
 outputs:
